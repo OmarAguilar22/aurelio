@@ -1,0 +1,31 @@
+# Compilación
+target/
+
+# Tu configuración real: tiene hosts, IPs, usuarios y rutas internas. Se sube aurelio.conf.example
+aurelio.conf
+kitty.conf
+
+# Secretos y llaves
+secrets.conf
+*.secrets.conf
+.env
+.env.*
+*.pem
+*.key
+*.ppk
+*.pfx
+*.p12
+*.crt
+id_rsa*
+id_ed25519*
+
+# Postman: los environments y globals suelen traer tokens; las colecciones también pueden.
+*.postman_environment.json
+*.postman_globals.json
+postman/
+
+# Sesiones y logs: pueden contener cualquier cosa que salió en pantalla
+logs_exportados/
+*.log
+session_state.txt
+aurelio_session.txt

@@ -1,0 +1,34 @@
+# Copia este archivo como `aurelio.conf` (ese NO se sube al repo) y pon tus datos.
+font_family             CaskaydiaCove Nerd Font
+font_size               14.0
+
+scrollback_lines        5000
+wheel_scroll_multiplier 3.0
+copy_on_select          yes
+# shell: por defecto PowerShell en Windows y $SHELL en Mac/Linux; descomenta solo para cambiarlo
+# shell                   powershell.exe
+
+include themes/Dracula.conf
+
+map ctrl+shift+0 next_window
+map ctrl+shift+9 previous_window
+
+background_opacity      0.88
+
+# --- Bases de datos PostgreSQL con rainfrog (Alt+B) --------------------------
+# db_connection <nombre> postgres://usuario:${NOMBRE_SECRETO}@host:puerto/base
+db_connection local postgres://postgres:${LOCAL_DB_PASS}@localhost:5432/postgres
+
+# --- SSH (Alt+E) --------------------------------------------------------------
+# ssh_connection <nombre> <argumentos de ssh tal cual>
+# Atajo directo opcional:  map ctrl+shift+f1 open_ssh mi_tunel
+ssh_connection mi_tunel -i ~/.ssh/mi_llave.pem usuario@10.0.0.10 -L 127.0.0.1:5432:mi-base.interna:5432 -o ServerAliveInterval=60
+
+# --- API / Postman con newman (Alt+P) -----------------------------------------
+# Colecciones Postman v2.1 exportadas (.json); rutas relativas a este archivo.
+# api_collection  postman/mi_api.postman_collection.json
+# api_environment postman/uat.postman_environment.json
+
+# Secretos: NUNCA aquí. Ponlos en ~/.config/aurelio/secrets.conf (NOMBRE=valor); Aurelio los mueve al almacén cifrado:
+#  - En db_connection / ssh_connection usa ${NOMBRE}.
+#  - En Postman usa {{NOMBRE}} y decláralo vacío en tu environment.
