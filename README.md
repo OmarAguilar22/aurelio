@@ -42,6 +42,7 @@ lo mismo: estar siempre a la mano y no estorbar.
 | `Ctrl+Shift+↑/↓` | Subir / bajar opacidad |
 | `Ctrl+Shift+F2` / `Ctrl+Shift+F5` | Abrir / recargar la config |
 | `Ctrl+Shift+T` | Selector de temas con vista previa en vivo (Enter aplica y guarda, Esc regresa al anterior) |
+| `Ctrl+Shift+N` | Selector de Nerd Fonts con vista previa en vivo; si no la tienes, Enter la descarga e instala (curl + tar) |
 
 ## Instalación
 

@@ -267,7 +267,13 @@ fn env_refs(cmd: &str) -> Vec<String> {
 fn shell_quote(s: &str, shell: &str) -> String {
     let sh = shell.to_lowercase();
     if sh.contains("powershell") || sh.contains("pwsh") {
-        format!("\"{}\"", s.replace('`', "``").replace('"', "`\"").replace('$', "`$"))
+        // PowerShell también cierra la cadena con las comillas tipográficas “ ” „
+        let mut out = String::from("\"");
+        for c in s.chars() {
+            if matches!(c, '`' | '"' | '$' | '\u{201C}' | '\u{201D}' | '\u{201E}') { out.push('`'); }
+            out.push(c);
+        }
+        out + "\""
     } else if sh.contains("cmd") {
         format!("\"{}\"", s.replace(['"', '%'], "")) // cmd no tiene escape fiable para " ni %
     } else {
@@ -1041,11 +1047,13 @@ fn font_dirs() -> Vec<PathBuf> {
     }
 }
 
-fn find_font_file(family: &str) -> Option<PathBuf> {
-    let clean = |s: &str| -> String { s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect() };
-    let query = clean(family);
-    if query.is_empty() { return None; }
-    let mut best: Option<PathBuf> = None;
+fn font_key(s: &str) -> String {
+    s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+/// Todos los .ttf/.otf/.ttc de las carpetas de fuentes.
+fn font_files() -> Vec<PathBuf> {
+    let mut files = Vec::new();
     let mut stack = font_dirs();
     // recursivo: en Linux/Mac las fuentes viven en subcarpetas (/usr/share/fonts/truetype/...)
     while let Some(dir) = stack.pop() {
@@ -1053,14 +1061,27 @@ fn find_font_file(family: &str) -> Option<PathBuf> {
             let path = entry.path();
             if path.is_dir() { stack.push(path); continue; }
             let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-            if !matches!(ext.as_str(), "ttf" | "otf" | "ttc") { continue; }
-            let stem = clean(path.file_stem().and_then(|s| s.to_str()).unwrap_or(""));
-            if !stem.is_empty() && (stem.contains(&query) || query.contains(&stem)) && (stem.contains("regular") || best.is_none()) {
-                best = Some(path);
-            }
+            if matches!(ext.as_str(), "ttf" | "otf" | "ttc") { files.push(path); }
+        }
+    }
+    files
+}
+
+fn pick_font_file(files: &[PathBuf], family: &str) -> Option<PathBuf> {
+    let query = font_key(family);
+    if query.is_empty() { return None; }
+    let mut best: Option<PathBuf> = None;
+    for path in files {
+        let stem = font_key(path.file_stem().and_then(|s| s.to_str()).unwrap_or(""));
+        if !stem.is_empty() && (stem.contains(&query) || query.contains(&stem)) && (stem.contains("regular") || best.is_none()) {
+            best = Some(path.clone());
         }
     }
     best
+}
+
+fn find_font_file(family: &str) -> Option<PathBuf> {
+    pick_font_file(&font_files(), family)
 }
 
 /// La fuente pedida o, si no está, una monoespaciada del sistema (Windows / Mac / Linux).
@@ -1277,6 +1298,8 @@ struct Menu {
     idx: usize,
     /// Some = selector de temas: config a restaurar si se cancela
     original: Option<Box<ThemeConfig>>,
+    /// true = selector de fuentes (usa `original` para regresar a la fuente previa)
+    fonts: bool,
 }
 
 /// Selector de temas (Ctrl+Shift+T): lista `themes/*.conf` y arranca en el tema actual.
@@ -1304,7 +1327,7 @@ fn theme_menu(cfg: &ThemeConfig, cfg_path: &Path) -> Result<Menu, String> {
         color_idx: 0,
         persist: false,
     }).collect();
-    Ok(Menu { title: " Tema (flechas: probar | Enter: aplicar | Esc: cancelar)".into(), items, idx, original: Some(Box::new(cfg.clone())) })
+    Ok(Menu { title: " Tema (flechas: probar | Enter: aplicar | Esc: cancelar)".into(), items, idx, original: Some(Box::new(cfg.clone())), fonts: false })
 }
 
 /// Config original + colores del tema (los temas solo pueden traer colores).
@@ -1372,6 +1395,186 @@ fn close_theme_menu(m: &Menu, chosen: Option<usize>, cfg: &mut ThemeConfig, cfg_
     for p in panes.values() { p.grid.lock().unwrap().apply_theme(cfg); }
     msg
 }
+
+/// (archivo del release de Nerd Fonts, familia). Se usa la variante "Mono": los íconos ocupan una celda.
+// shortcut: lista fija de las más usadas; si hace falta el catálogo completo, leerlo de la API de GitHub.
+const NERD_FONTS: &[(&str, &str)] = &[
+    ("0xProto", "0xProto Nerd Font Mono"),
+    ("AnonymousPro", "AnonymicePro Nerd Font Mono"),
+    ("CascadiaCode", "CaskaydiaCove Nerd Font Mono"),
+    ("CommitMono", "CommitMono Nerd Font Mono"),
+    ("DejaVuSansMono", "DejaVuSansM Nerd Font Mono"),
+    ("FiraCode", "FiraCode Nerd Font Mono"),
+    ("FiraMono", "FiraMono Nerd Font Mono"),
+    ("GeistMono", "GeistMono Nerd Font Mono"),
+    ("Go-Mono", "GoMono Nerd Font Mono"),
+    ("Hack", "Hack Nerd Font Mono"),
+    ("Hasklig", "Hasklug Nerd Font Mono"),
+    ("IBMPlexMono", "BlexMono Nerd Font Mono"),
+    ("Inconsolata", "Inconsolata Nerd Font Mono"),
+    ("Iosevka", "Iosevka Nerd Font Mono"),
+    ("JetBrainsMono", "JetBrainsMono Nerd Font Mono"),
+    ("Lilex", "Lilex Nerd Font Mono"),
+    ("Meslo", "MesloLGS Nerd Font Mono"),
+    ("Mononoki", "Mononoki Nerd Font Mono"),
+    ("RobotoMono", "RobotoMono Nerd Font Mono"),
+    ("SourceCodePro", "SauceCodePro Nerd Font Mono"),
+    ("SpaceMono", "SpaceMono Nerd Font Mono"),
+    ("Terminus", "Terminess Nerd Font Mono"),
+    ("UbuntuMono", "UbuntuMono Nerd Font Mono"),
+    ("VictorMono", "VictorMono Nerd Font Mono"),
+    ("ZedMono", "ZedMono Nerd Font Mono"),
+];
+
+/// Selector de fuentes: las Nerd Fonts de la lista (instaladas o por descargar) y la fuente actual.
+fn font_menu(cfg: &ThemeConfig) -> Menu {
+    let files = font_files();
+    let item = |family: &str, asset: &str| MenuItem {
+        label: family.to_string(),
+        detail: if family.eq_ignore_ascii_case(&cfg.font_family) { "actual".into() }
+            else if pick_font_file(&files, family).is_some() { "instalada".into() }
+            else { "se descarga".into() },
+        tab_title: String::new(),
+        cmd: asset.to_string(),
+        color_idx: 0,
+        persist: false,
+    };
+    let mut items: Vec<MenuItem> = NERD_FONTS.iter().map(|(asset, family)| item(family, asset)).collect();
+    if !items.iter().any(|i| i.detail == "actual") { items.insert(0, item(&cfg.font_family, "")); }
+    let idx = items.iter().position(|i| i.detail == "actual").unwrap_or(0);
+    Menu {
+        title: " Fuente (flechas: probar | Enter: aplicar o descargar | Esc: cancelar)".into(),
+        items, idx, original: Some(Box::new(cfg.clone())), fonts: true,
+    }
+}
+
+/// Vista previa: la fuente resaltada si está instalada; si no, la original.
+fn preview_font(m: &Menu, renderer: &mut FontRenderer) {
+    let orig = m.original.as_deref().expect("menú de fuentes");
+    let family = &m.items[m.idx].label;
+    let shown = if find_font_file(family).is_some() { family } else { &orig.font_family };
+    *renderer = FontRenderer::new(shown, orig.font_size);
+}
+
+/// Cambia (o agrega al final) la línea `font_family` conservando el resto del archivo.
+fn set_font_line(content: &str, family: &str) -> String {
+    let mut found = false;
+    let mut lines: Vec<String> = content.lines().map(|l| {
+        if !found && l.split_whitespace().next() == Some("font_family") {
+            found = true;
+            format!("font_family {family}")
+        } else {
+            l.to_string()
+        }
+    }).collect();
+    if !found { lines.push(format!("font_family {family}")); }
+    lines.join("\n") + "\n"
+}
+
+/// Usa la fuente y la guarda en la config principal.
+fn apply_font(family: &str, cfg: &mut ThemeConfig, cfg_path: &Path, renderer: &mut FontRenderer) -> String {
+    cfg.font_family = family.to_string();
+    *renderer = FontRenderer::new(family, cfg.font_size);
+    let content = std::fs::read_to_string(cfg_path).unwrap_or_default();
+    match std::fs::write(cfg_path, set_font_line(&content, family)) {
+        Ok(()) => format!("Fuente: {family}"),
+        Err(e) => format!("Fuente aplicada, pero no se pudo guardar: {e}"),
+    }
+}
+
+/// Cierra el selector y da el aviso: `Some(i)` aplica y guarda (o descarga en segundo plano), `None` regresa a la original.
+fn close_font_menu(
+    m: &Menu, chosen: Option<usize>, cfg: &mut ThemeConfig, cfg_path: &Path, renderer: &mut FontRenderer,
+    font_tx: &std::sync::mpsc::Sender<Result<String, String>>, proxy: &EventLoopProxy<()>,
+) -> (String, Instant) {
+    let banner = |msg: String| (msg, Instant::now() + Duration::from_secs(3));
+    let orig = m.original.as_deref().expect("menú de fuentes");
+    let Some(i) = chosen else {
+        *renderer = FontRenderer::new(&orig.font_family, orig.font_size);
+        return banner("Fuente sin cambios".into());
+    };
+    let (family, asset) = (m.items[i].label.clone(), m.items[i].cmd.clone());
+    if find_font_file(&family).is_some() {
+        return banner(apply_font(&family, cfg, cfg_path, renderer));
+    }
+    *renderer = FontRenderer::new(&orig.font_family, orig.font_size);
+    if asset.is_empty() { return banner(format!("No se encontró la fuente {family}")); }
+    let (tx, proxy) = (font_tx.clone(), proxy.clone());
+    // se queda visible hasta que termine: el aviso de "listo" o del error lo reemplaza
+    let msg = (format!("Descargando {family}…"), Instant::now() + Duration::from_secs(600));
+    thread::spawn(move || {
+        let res = install_nerd_font(&asset).and_then(|()| match find_font_file(&family) {
+            Some(_) => Ok(family.clone()),
+            None => Err(format!("se instaló {asset} pero no aparece {family}")),
+        });
+        let _ = tx.send(res);
+        let _ = proxy.send_event(());
+    });
+    msg
+}
+
+/// Carpeta de fuentes del usuario (no pide permisos de administrador).
+fn user_font_dir() -> Option<PathBuf> {
+    if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Microsoft\\Windows\\Fonts"))
+    } else if cfg!(target_os = "macos") {
+        home_dir().map(|h| h.join("Library/Fonts"))
+    } else {
+        home_dir().map(|h| h.join(".local/share/fonts"))
+    }
+}
+
+/// Corre un programa de consola sin abrir ventana (Aurelio no tiene consola en Windows).
+fn run_quiet(cmd: &mut std::process::Command) -> Result<(), String> {
+    #[cfg(windows)]
+    { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000); } // CREATE_NO_WINDOW
+    let name = cmd.get_program().to_string_lossy().into_owned();
+    match cmd.output() {
+        Ok(o) if o.status.success() => Ok(()),
+        Ok(o) => Err(format!("{name}: {}", String::from_utf8_lossy(&o.stderr).trim())),
+        Err(e) => Err(format!("{name}: {e}")),
+    }
+}
+
+/// Descarga la Nerd Font del último release con curl + tar (vienen en Windows 10+, macOS y Linux)
+/// y copia sus .ttf/.otf a la carpeta de fuentes del usuario.
+fn install_nerd_font(asset: &str) -> Result<(), String> {
+    use std::process::Command;
+    let dest = user_font_dir().ok_or("no se encontró la carpeta de fuentes del usuario")?;
+    // el tar de Windows abre .zip; en Linux el tar de GNU no, por eso allá .tar.xz
+    let ext = if cfg!(windows) { "zip" } else { "tar.xz" };
+    let tmp = std::env::temp_dir().join(format!("aurelio-font-{asset}"));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let archive = tmp.join(format!("{asset}.{ext}"));
+    let url = format!("https://github.com/ryanoasis/nerd-fonts/releases/latest/download/{asset}.{ext}");
+    let res = (|| {
+        run_quiet(Command::new("curl").args(["-fsSL", "--proto", "=https"]).arg("-o").arg(&archive).arg(&url))?;
+        run_quiet(Command::new("tar").arg("-xf").arg(&archive).arg("-C").arg(&tmp))?;
+        std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+        let mut copied = 0;
+        for entry in std::fs::read_dir(&tmp).map_err(|e| e.to_string())?.flatten() {
+            let path = entry.path();
+            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+            if !matches!(ext.as_str(), "ttf" | "otf") { continue; }
+            let to = dest.join(entry.file_name());
+            std::fs::copy(&path, &to).map_err(|e| format!("{}: {e}", to.display()))?;
+            // Windows solo carga fuentes por usuario si están registradas; las demás apps también las ven así
+            #[cfg(windows)]
+            run_quiet(Command::new("reg").args(["add", r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts", "/v"])
+                .arg(format!("{} (TrueType)", path.file_stem().unwrap_or_default().to_string_lossy()))
+                .args(["/t", "REG_SZ", "/d"]).arg(&to).arg("/f"))?;
+            copied += 1;
+        }
+        if copied == 0 { return Err(format!("{asset}.{ext} no trae fuentes")); }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let _ = run_quiet(Command::new("fc-cache").arg("-f").arg(&dest)); // para las demás apps; Aurelio no lo necesita
+        Ok(())
+    })();
+    let _ = std::fs::remove_dir_all(&tmp);
+    res
+}
+
 
 fn db_menu_items(cfg: &ThemeConfig) -> Vec<MenuItem> {
     cfg.db_connections.iter().map(|(name, url)| MenuItem {
@@ -1524,6 +1727,7 @@ fn main() {
     let mut search_idx: usize = 0;
     let mut menu: Option<Menu> = None;
     let mut status_banner: Option<(String, Instant)> = None;
+    let (font_tx, font_rx) = std::sync::mpsc::channel::<Result<String, String>>();
     let mut last_tab_click: Option<(usize, Instant)> = None;
 
     let _ = event_loop.run(move |event, elwt| {
@@ -1614,7 +1818,9 @@ fn main() {
                             if mx >= bx && mx < bx + bw && my >= by + header_h && my < by + bh {
                                 let clicked = menu_scroll(m.idx, visible) + (my - (by + header_h)) / row_h;
                                 if clicked < count {
-                                    if m.original.is_some() {
+                                    if m.fonts {
+                                        status_banner = Some(close_font_menu(m, Some(clicked), &mut cfg, &cfg_path, &mut renderer, &font_tx, &proxy));
+                                    } else if m.original.is_some() {
                                         let msg = close_theme_menu(m, Some(clicked), &mut cfg, &cfg_path, &panes);
                                         status_banner = Some((msg, Instant::now() + Duration::from_secs(3)));
                                     } else {
@@ -1625,7 +1831,9 @@ fn main() {
                                 window.request_redraw();
                                 return;
                             } else {
-                                if m.original.is_some() {
+                                if m.fonts {
+                                    status_banner = Some(close_font_menu(m, None, &mut cfg, &cfg_path, &mut renderer, &font_tx, &proxy));
+                                } else if m.original.is_some() {
                                     let msg = close_theme_menu(m, None, &mut cfg, &cfg_path, &panes);
                                     status_banner = Some((msg, Instant::now() + Duration::from_secs(3)));
                                 }
@@ -1721,7 +1929,15 @@ fn main() {
                         Key::Named(NamedKey::Enter) => chosen = Some(m.idx),
                         _ => {}
                     }
-                    if m.original.is_some() {
+                    if m.fonts {
+                        if chosen.is_some() || menu_close {
+                            status_banner = Some(close_font_menu(m, chosen, &mut cfg, &cfg_path, &mut renderer, &font_tx, &proxy));
+                            menu_close = true;
+                        } else {
+                            // vista previa: la fuente resaltada se ve en vivo, sin guardarse
+                            preview_font(m, &mut renderer);
+                        }
+                    } else if m.original.is_some() {
                         if chosen.is_some() || menu_close {
                             let msg = close_theme_menu(m, chosen, &mut cfg, &cfg_path, &panes);
                             status_banner = Some((msg, Instant::now() + Duration::from_secs(3)));
@@ -1956,6 +2172,13 @@ fn main() {
                             window.request_redraw();
                             return;
                         }
+                        Key::Character(c) if c.eq_ignore_ascii_case("n") => {
+                            menu = Some(font_menu(&cfg));
+                            search_active = false;
+                            renaming_tab = false;
+                            window.request_redraw();
+                            return;
+                        }
                         Key::Named(NamedKey::F5) => {
                             let (new_cfg, _) = ThemeConfig::load();
                             cfg = new_cfg;
@@ -2062,7 +2285,7 @@ fn main() {
                             };
                             match items {
                                 Ok(items) if !items.is_empty() => {
-                                    menu = Some(Menu { title: title.into(), items, idx: 0, original: None });
+                                    menu = Some(Menu { title: title.into(), items, idx: 0, original: None, fonts: false });
                                     search_active = false;
                                     renaming_tab = false;
                                 }
@@ -2219,6 +2442,14 @@ fn main() {
                 if last_session_save.elapsed() >= Duration::from_secs(5) {
                     save_session_state(&tabs, active_tab, &panes);
                     last_session_save = Instant::now();
+                }
+                // terminó una descarga de fuente del selector (Ctrl+Shift+N)
+                while let Ok(res) = font_rx.try_recv() {
+                    let msg = match res {
+                        Ok(family) => apply_font(&family, &mut cfg, &cfg_path, &mut renderer),
+                        Err(e) => format!("No se pudo instalar la fuente: {e}"),
+                    };
+                    status_banner = Some((msg, Instant::now() + Duration::from_secs(5)));
                 }
                 window.request_redraw();
             }
@@ -2536,9 +2767,20 @@ mod tests {
     }
 
     #[test]
+    fn cambiar_fuente_reescribe_o_agrega_su_linea() {
+        use super::set_font_line;
+        let conf = "font_family             CaskaydiaCove Nerd Font\nfont_size 14\n";
+        assert_eq!(set_font_line(conf, "Hack Nerd Font Mono"), "font_family Hack Nerd Font Mono\nfont_size 14\n");
+        assert_eq!(set_font_line("font_size 14", "Hack Nerd Font Mono"), "font_size 14\nfont_family Hack Nerd Font Mono\n");
+        // un comentario que la menciona no es la línea
+        assert_eq!(set_font_line("# font_family X\n", "Y"), "# font_family X\nfont_family Y\n");
+    }
+
+    #[test]
     fn nombres_ajenos_no_inyectan_comandos() {
         use super::shell_quote;
         assert_eq!(shell_quote("a$(calc)`\"", "powershell.exe"), "\"a`$(calc)```\"\"");
+        assert_eq!(shell_quote("x\u{201C}; calc; \u{201D}", "pwsh"), "\"x`\u{201C}; calc; `\u{201D}\"");
         assert_eq!(shell_quote("it's $(rm -rf ~)", "/bin/bash"), "'it'\\''s $(rm -rf ~)'");
         assert_eq!(shell_quote("a%PATH%\"b", "cmd.exe"), "\"aPATHb\"");
     }
