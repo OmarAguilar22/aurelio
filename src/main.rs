@@ -65,6 +65,8 @@ struct ThemeConfig {
     api_collections: Vec<PathBuf>,
     api_environment: Option<PathBuf>,
     secrets: Vec<(String, String)>,
+    /// archivo .conf que tiene la línea `include themes/...` y el valor de esa línea (para guardar el tema elegido)
+    theme_include: Option<(PathBuf, String)>,
 }
 
 impl Default for ThemeConfig {
@@ -101,6 +103,7 @@ impl Default for ThemeConfig {
             api_collections: Vec::new(),
             api_environment: None,
             secrets: Vec::new(),
+            theme_include: None,
         }
     }
 }
@@ -349,6 +352,9 @@ impl ThemeConfig {
             match key {
                 "include" => {
                     let inc_path = base_dir.join(val);
+                    if Path::new(val).parent().is_some_and(|p| p.ends_with("themes")) {
+                        self.theme_include = Some((path.to_path_buf(), val.to_string()));
+                    }
                     if inc_path.exists() {
                         self.parse_file(&inc_path, depth + 1, kitty_mod);
                     } else if Path::new(val).exists() {
@@ -424,6 +430,9 @@ impl ThemeConfig {
     }
 }
 
+/// Marca en un color de celda: los 4 bits bajos son un índice de la paleta, no RGB.
+const PALETTE_REF: u32 = 1 << 24;
+
 #[derive(Clone, Copy)]
 struct Cell {
     ch: char,
@@ -479,6 +488,11 @@ impl TermGrid {
             palette: cfg.palette,
             responses: Vec::new(),
         }
+    }
+
+    /// Colores 0-15 se guardan como índice: así cambiar de tema recolorea también lo ya impreso.
+    fn resolve(&self, c: u32) -> u32 {
+        if c & PALETTE_REF != 0 { self.palette[(c & 0xF) as usize] } else { c }
     }
 
     fn apply_theme(&mut self, cfg: &ThemeConfig) {
@@ -717,12 +731,12 @@ impl Perform for TermGrid {
                         0 => { self.cur_fg = None; self.cur_bg = None; self.inverse = false; }
                         7 => self.inverse = true,
                         27 => self.inverse = false,
-                        30..=37 => self.cur_fg = Some(self.palette[(list[i] - 30) as usize]),
+                        30..=37 => self.cur_fg = Some(PALETTE_REF | (list[i] - 30) as u32),
                         39 => self.cur_fg = None,
-                        40..=47 => self.cur_bg = Some(self.palette[(list[i] - 40) as usize]),
+                        40..=47 => self.cur_bg = Some(PALETTE_REF | (list[i] - 40) as u32),
                         49 => self.cur_bg = None,
-                        90..=97 => self.cur_fg = Some(self.palette[(list[i] - 90 + 8) as usize]),
-                        100..=107 => self.cur_bg = Some(self.palette[(list[i] - 100 + 8) as usize]),
+                        90..=97 => self.cur_fg = Some(PALETTE_REF | (list[i] - 90 + 8) as u32),
+                        100..=107 => self.cur_bg = Some(PALETTE_REF | (list[i] - 100 + 8) as u32),
                         38 if i + 4 < list.len() && list[i + 1] == 2 => {
                             self.cur_fg = Some(((list[i + 2] as u32) << 16) | ((list[i + 3] as u32) << 8) | (list[i + 4] as u32));
                             i += 4;
@@ -1261,6 +1275,102 @@ struct Menu {
     title: String,
     items: Vec<MenuItem>,
     idx: usize,
+    /// Some = selector de temas: config a restaurar si se cancela
+    original: Option<Box<ThemeConfig>>,
+}
+
+/// Selector de temas (Ctrl+Shift+T): lista `themes/*.conf` y arranca en el tema actual.
+fn theme_menu(cfg: &ThemeConfig, cfg_path: &Path) -> Result<Menu, String> {
+    let dir = match &cfg.theme_include {
+        Some((file, val)) => file.parent().unwrap_or(Path::new(".")).join(val).parent().map(Path::to_path_buf),
+        None => cfg_path.parent().map(|p| p.join("themes")),
+    }
+    .ok_or("No se encontró la carpeta themes")?;
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map_err(|e| format!("{}: {}", dir.display(), e))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("conf")))
+        .collect();
+    if paths.is_empty() { return Err(format!("No hay temas en {}", dir.display())); }
+    paths.sort_by_key(|p| p.to_string_lossy().to_lowercase());
+    let current = cfg.theme_include.as_ref().and_then(|(_, v)| Path::new(v).file_name().map(|n| n.to_os_string()));
+    let idx = paths.iter().position(|p| p.file_name().map(|n| n.to_os_string()) == current).unwrap_or(0);
+    let items = paths.iter().map(|p| MenuItem {
+        label: p.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+        detail: if Some(p.file_name().unwrap_or_default().to_os_string()) == current { "actual".into() } else { String::new() },
+        tab_title: String::new(),
+        cmd: p.to_string_lossy().into_owned(),
+        color_idx: 0,
+        persist: false,
+    }).collect();
+    Ok(Menu { title: " Tema (flechas: probar | Enter: aplicar | Esc: cancelar)".into(), items, idx, original: Some(Box::new(cfg.clone())) })
+}
+
+/// Config original + colores del tema (los temas solo pueden traer colores).
+fn preview_theme(base: &ThemeConfig, theme_path: &str) -> ThemeConfig {
+    let mut c = base.clone();
+    c.parse_file(Path::new(theme_path), 1, &mut (true, true, false));
+    c
+}
+
+/// Cambia `include .../Viejo.conf` por `include .../Nuevo.conf` conservando el resto del archivo.
+fn replace_theme_line(content: &str, old_val: &str, new_name: &str) -> Option<String> {
+    let prefix = old_val.rfind(['/', '\\']).map_or("", |i| &old_val[..=i]);
+    let mut found = false;
+    let lines: Vec<String> = content.lines().map(|l| {
+        let mut parts = l.trim().splitn(2, char::is_whitespace);
+        if !found && parts.next() == Some("include") && parts.next().map(str::trim) == Some(old_val) {
+            found = true;
+            format!("include {prefix}{new_name}")
+        } else {
+            l.to_string()
+        }
+    }).collect();
+    found.then(|| lines.join("\n") + "\n")
+}
+
+/// Guarda el tema elegido en el .conf que tiene el `include` del tema (o lo agrega a la config principal).
+fn save_theme(cfg: &mut ThemeConfig, cfg_path: &Path, theme_path: &str) -> Result<(), String> {
+    let name = Path::new(theme_path).file_name().ok_or("tema inválido")?.to_string_lossy().into_owned();
+    let (file, new_val) = match &cfg.theme_include {
+        Some((file, val)) => {
+            let content = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+            let updated = replace_theme_line(&content, val, &name).ok_or("no se encontró la línea include del tema")?;
+            std::fs::write(file, updated).map_err(|e| e.to_string())?;
+            let prefix = val.rfind(['/', '\\']).map_or("", |i| &val[..=i]);
+            (file.clone(), format!("{prefix}{name}"))
+        }
+        None => {
+            let mut content = std::fs::read_to_string(cfg_path).unwrap_or_default();
+            if !content.is_empty() && !content.ends_with('\n') { content.push('\n'); }
+            content += &format!("include {theme_path}\n");
+            std::fs::write(cfg_path, content).map_err(|e| e.to_string())?;
+            (cfg_path.to_path_buf(), theme_path.to_string())
+        }
+    };
+    cfg.theme_include = Some((file, new_val));
+    Ok(())
+}
+
+/// Cierra el selector: `Some(i)` aplica y guarda ese tema, `None` regresa al que estaba.
+fn close_theme_menu(m: &Menu, chosen: Option<usize>, cfg: &mut ThemeConfig, cfg_path: &Path, panes: &HashMap<usize, TerminalPane>) -> String {
+    let orig = m.original.as_deref().expect("menú de temas");
+    let msg = match chosen {
+        Some(i) => {
+            *cfg = preview_theme(orig, &m.items[i].cmd);
+            match save_theme(cfg, cfg_path, &m.items[i].cmd) {
+                Ok(()) => format!("Tema: {}", m.items[i].label),
+                Err(e) => format!("Tema aplicado, pero no se pudo guardar: {e}"),
+            }
+        }
+        None => {
+            *cfg = orig.clone();
+            "Tema sin cambios".into()
+        }
+    };
+    for p in panes.values() { p.grid.lock().unwrap().apply_theme(cfg); }
+    msg
 }
 
 fn db_menu_items(cfg: &ThemeConfig) -> Vec<MenuItem> {
@@ -1504,12 +1614,21 @@ fn main() {
                             if mx >= bx && mx < bx + bw && my >= by + header_h && my < by + bh {
                                 let clicked = menu_scroll(m.idx, visible) + (my - (by + header_h)) / row_h;
                                 if clicked < count {
-                                    open_menu_item(&m.items[clicked], &cfg, &proxy, &mut panes, &mut tabs, &mut active_tab, &mut next_pane_id);
+                                    if m.original.is_some() {
+                                        let msg = close_theme_menu(m, Some(clicked), &mut cfg, &cfg_path, &panes);
+                                        status_banner = Some((msg, Instant::now() + Duration::from_secs(3)));
+                                    } else {
+                                        open_menu_item(&m.items[clicked], &cfg, &proxy, &mut panes, &mut tabs, &mut active_tab, &mut next_pane_id);
+                                    }
                                     menu = None;
                                 }
                                 window.request_redraw();
                                 return;
                             } else {
+                                if m.original.is_some() {
+                                    let msg = close_theme_menu(m, None, &mut cfg, &cfg_path, &panes);
+                                    status_banner = Some((msg, Instant::now() + Duration::from_secs(3)));
+                                }
                                 menu = None;
                                 window.request_redraw();
                                 return;
@@ -1602,7 +1721,17 @@ fn main() {
                         Key::Named(NamedKey::Enter) => chosen = Some(m.idx),
                         _ => {}
                     }
-                    if let Some(i) = chosen {
+                    if m.original.is_some() {
+                        if chosen.is_some() || menu_close {
+                            let msg = close_theme_menu(m, chosen, &mut cfg, &cfg_path, &panes);
+                            status_banner = Some((msg, Instant::now() + Duration::from_secs(3)));
+                            menu_close = true;
+                        } else {
+                            // vista previa: el tema resaltado se ve en vivo, sin guardarse
+                            cfg = preview_theme(m.original.as_deref().unwrap(), &m.items[m.idx].cmd);
+                            for p in panes.values() { p.grid.lock().unwrap().apply_theme(&cfg); }
+                        }
+                    } else if let Some(i) = chosen {
                         open_menu_item(&m.items[i], &cfg, &proxy, &mut panes, &mut tabs, &mut active_tab, &mut next_pane_id);
                         menu_close = true;
                     }
@@ -1819,6 +1948,14 @@ fn main() {
                             open_path(&cfg_path.to_string_lossy());
                             return;
                         }
+                        Key::Character(c) if c.eq_ignore_ascii_case("t") => {
+                            match theme_menu(&cfg, &cfg_path) {
+                                Ok(m) => { menu = Some(m); search_active = false; renaming_tab = false; }
+                                Err(e) => status_banner = Some((e, Instant::now() + Duration::from_secs(4))),
+                            }
+                            window.request_redraw();
+                            return;
+                        }
                         Key::Named(NamedKey::F5) => {
                             let (new_cfg, _) = ThemeConfig::load();
                             cfg = new_cfg;
@@ -1925,7 +2062,7 @@ fn main() {
                             };
                             match items {
                                 Ok(items) if !items.is_empty() => {
-                                    menu = Some(Menu { title: title.into(), items, idx: 0 });
+                                    menu = Some(Menu { title: title.into(), items, idx: 0, original: None });
                                     search_active = false;
                                     renaming_tab = false;
                                 }
@@ -2104,7 +2241,7 @@ fn main() {
                     let fg_col = if is_curr { 0x11111B } else { 0xCDD6F4 };
 
                     for py in 4..(TAB_BAR_HEIGHT - 4) {
-                        for px in tx..(tx + tab_w).min(w) { buffer[py * w + px] = bg_col; }
+                        for px in tx..(tx + tab_w).min(w) { buffer[py * w + px] = 0xFF00_0000 | bg_col; }
                     }
 
                     let label = if is_curr && renaming_tab {
@@ -2128,7 +2265,7 @@ fn main() {
                     let box_w = (info.chars().count() * renderer.cell_w + 16).min(w / 2);
                     let bx = w.saturating_sub(box_w + 8);
                     for py in 4..(TAB_BAR_HEIGHT - 4) {
-                        for px in bx..(bx + box_w).min(w) { buffer[py * w + px] = 0x313244; }
+                        for px in bx..(bx + box_w).min(w) { buffer[py * w + px] = 0xFF31_3244; }
                     }
                     draw_text(&mut buffer, w, h, &mut renderer, &info, bx + 8, 6, 0xF9E2AF, 0x313244);
                 } else if capturing {
@@ -2136,7 +2273,7 @@ fn main() {
                     let box_w = (msg.chars().count() * renderer.cell_w + 16).min(w / 2);
                     let bx = w.saturating_sub(box_w + 8);
                     for py in 4..(TAB_BAR_HEIGHT - 4) {
-                        for px in bx..(bx + box_w).min(w) { buffer[py * w + px] = 0xF38BA8; }
+                        for px in bx..(bx + box_w).min(w) { buffer[py * w + px] = 0xFFF3_8BA8; }
                     }
                     draw_text(&mut buffer, w, h, &mut renderer, msg, bx + 8, 6, 0x11111B, 0xF38BA8);
                 } else if let Some((msg, expiry)) = &status_banner {
@@ -2144,7 +2281,7 @@ fn main() {
                         let box_w = (msg.chars().count() * renderer.cell_w + 16).min(w / 2);
                         let bx = w.saturating_sub(box_w + 8);
                         for py in 4..(TAB_BAR_HEIGHT - 4) {
-                            for px in bx..(bx + box_w).min(w) { buffer[py * w + px] = 0xA6E3A1; }
+                            for px in bx..(bx + box_w).min(w) { buffer[py * w + px] = 0xFFA6_E3A1; }
                         }
                         draw_text(&mut buffer, w, h, &mut renderer, msg, bx + 8, 6, 0x11111B, 0xA6E3A1);
                     }
@@ -2183,8 +2320,8 @@ fn main() {
                             let abs_r = g.visible_to_abs_row(r);
                             for c in 0..g.cols {
                                 let cell = g.visible_cell(r, c);
-                                let raw_fg = cell.fg.unwrap_or(cfg.foreground);
-                                let raw_bg = cell.bg.unwrap_or(cfg.background);
+                                let raw_fg = cell.fg.map_or(cfg.foreground, |c| g.resolve(c));
+                                let raw_bg = cell.bg.map_or(cfg.background, |c| g.resolve(c));
                                 let (cell_fg, cell_bg) = if cell.inverse { (raw_bg, raw_fg) } else { (raw_fg, raw_bg) };
 
                                 let is_cursor = is_active && g.scroll_offset == 0 && r == g.cursor_y && c == g.cursor_x;
@@ -2226,7 +2363,7 @@ fn main() {
                             let bar_x = (rect.x + rect.w).saturating_sub(5);
                             for py in thumb_y..(thumb_y + thumb_h).min(rect.y + rect.h - 2) {
                                 for px in bar_x..(bar_x + 3).min(w) {
-                                    buffer[py * w + px] = tab_accent;
+                                    buffer[py * w + px] = 0xFF00_0000 | tab_accent;
                                 }
                             }
                         }
@@ -2241,14 +2378,14 @@ fn main() {
                     for py in by..(by + bh).min(h) {
                         for px in bx..(bx + bw).min(w) {
                             let is_border = py < by + 2 || py >= by + bh - 2 || px < bx + 2 || px >= bx + bw - 2;
-                            buffer[py * w + px] = if is_border { 0xF9E2AF } else { 0x1E1E2E };
+                            buffer[py * w + px] = if is_border { 0xFFF9_E2AF } else { 0xFF1E_1E2E };
                         }
                     }
 
                     // Encabezado
                     for py in (by + 2)..(by + header_h).min(h) {
                         for px in (bx + 2)..(bx + bw - 2).min(w) {
-                            buffer[py * w + px] = 0x313244;
+                            buffer[py * w + px] = 0xFF31_3244;
                         }
                     }
                     draw_text(&mut buffer, w, h, &mut renderer, &m.title, bx + 10, by + 6, 0xF9E2AF, 0x313244);
@@ -2262,12 +2399,13 @@ fn main() {
                         let r_fg = if is_sel { 0x11111B } else { 0xCDD6F4 };
                         for py in ry..(ry + row_h - 1).min(h) {
                             for px in (bx + 4)..(bx + bw - 4).min(w) {
-                                buffer[py * w + px] = r_bg;
+                                buffer[py * w + px] = 0xFF00_0000 | r_bg;
                             }
                         }
                         let marker = if is_sel { ">" } else { " " };
                         let max_chars = (bw.saturating_sub(24)) / renderer.cell_w;
-                        let line = format!("{} [{}] {:<16}  ({})", marker, i + 1, item.label, item.detail);
+                        let detail = if item.detail.is_empty() { String::new() } else { format!("  ({})", item.detail) };
+                        let line = format!("{} [{}] {:<16}{}", marker, i + 1, item.label, detail);
                         let clipped: String = line.chars().take(max_chars).collect();
                         draw_text(&mut buffer, w, h, &mut renderer, &clipped, bx + 10, ry + 4, r_fg, r_bg);
                     }
@@ -2387,6 +2525,14 @@ mod tests {
         assert_eq!(db_command(url, "/bin/zsh"), "PGPASSWORD=\"${APP_DB_PASS}\" rainfrog --url \"postgres://app_user@localhost:5432/app_db\"");
         assert_eq!(db_command("postgres://u:literal@h/d", "pwsh"), "rainfrog --url \"postgres://u:literal@h/d\"");
         assert_eq!(env_refs("a ${X} b ${Y_2} ${roto"), ["X", "Y_2"]);
+    }
+
+    #[test]
+    fn cambiar_tema_reescribe_solo_su_include() {
+        use super::replace_theme_line;
+        let conf = "font_size 14\ninclude themes/Dracula.conf\nmap alt+x foo\n";
+        assert_eq!(replace_theme_line(conf, "themes/Dracula.conf", "Nord.conf").unwrap(), "font_size 14\ninclude themes/Nord.conf\nmap alt+x foo\n");
+        assert!(replace_theme_line(conf, "themes/Otro.conf", "Nord.conf").is_none());
     }
 
     #[test]

@@ -41,6 +41,7 @@ lo mismo: estar siempre a la mano y no estorbar.
 | `Ctrl+Shift+E` | Exportar la pantalla a un archivo |
 | `Ctrl+Shift+↑/↓` | Subir / bajar opacidad |
 | `Ctrl+Shift+F2` / `Ctrl+Shift+F5` | Abrir / recargar la config |
+| `Ctrl+Shift+T` | Selector de temas con vista previa en vivo (Enter aplica y guarda, Esc regresa al anterior) |
 
 ## Instalación
 
@@ -81,7 +82,8 @@ api_environment postman/uat.postman_environment.json
 ### Temas
 
 La carpeta `themes/` trae 169 temas en formato Kitty (Dracula, OneDark, Monokai Pro, Solarized, gruvbox, ayu, Tomorrow Night, JetBrains Darcula…).
-Para cambiar de tema, edita la línea `include` de `aurelio.conf` y recarga con `Ctrl+Shift+F5`:
+
+Para cambiar de tema usa `Ctrl+Shift+T`: al moverte con las flechas ves cada tema aplicado en vivo; Enter lo guarda en tu config y Esc regresa al que tenías. También puedes editar a mano la línea `include` y recargar con `Ctrl+Shift+F5`:
 
 ```conf
 include themes/Dracula.conf
