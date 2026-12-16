@@ -12,6 +12,11 @@ include themes/Dracula.conf
 
 map ctrl+shift+0 next_window
 map ctrl+shift+9 previous_window
+# Macro: escribe el texto en el panel activo (\r = Enter)
+# map ctrl+shift+f3 send_text git status\r
+
+# Atajo global que oculta/muestra la ventana (estilo Guake); `none` lo desactiva
+# dropdown_hotkey F12
 
 background_opacity      0.88
 

@@ -28,6 +28,13 @@ lo mismo: estar siempre a la mano y no estorbar.
 | Atajo | Acción |
 |---|---|
 | `Alt+T` | Nueva pestaña |
+| `Alt+Shift+T` | Duplicar pestaña (misma carpeta y mismo comando de BD/SSH) |
+| `Alt+N` / `Alt+Shift+N` | Ventana nueva / pasar la pestaña a su propia ventana (el shell se reinicia allá, misma carpeta y comando) |
+| `Ctrl+Shift+H` | Menú con todos los atajos, incluidos tus `map` |
+| `Ctrl+Shift+B` | Sincronizar entrada: lo que escribes va a todos los paneles de la pestaña (bordes en rojo) |
+| `F11` | Pantalla completa |
+| `F12` (global) | Ventana desplegable: oculta / trae al frente Aurelio desde cualquier app, sin cerrar nada |
+| `Ctrl+clic` | Abrir el enlace http(s) bajo el cursor |
 | `Alt+D` / `Alt+S` | Dividir panel vertical / horizontal |
 | `Alt+W` | Cerrar panel |
 | `Alt+G` | Balancear paneles |
@@ -35,18 +42,70 @@ lo mismo: estar siempre a la mano y no estorbar.
 | `Alt+H/J/K/L` o flechas | Moverse entre paneles |
 | `Alt+B` / `Alt+E` / `Alt+P` | Menú de bases de datos / SSH / peticiones |
 | Arrastrar con el mouse | Seleccionar y copiar |
-| Clic derecho / `Ctrl+Shift+V` | Pegar |
+| Clic derecho / `Ctrl+Shift+V` | Pegar (en Windows también `Ctrl+V` y el historial `Win+V`) |
 | `Ctrl+Shift+F` | Buscar en el historial |
 | `Ctrl+Shift+R` | Grabar la salida del panel |
 | `Ctrl+Shift+E` | Exportar la pantalla a un archivo |
 | `Ctrl+Shift+↑/↓` | Subir / bajar opacidad |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+rueda` | Zoom de fuente (solo la sesión; el tamaño fijo va en `font_size`) |
 | `Ctrl+Shift+F2` / `Ctrl+Shift+F5` | Abrir / recargar la config |
 | `Ctrl+Shift+T` | Selector de temas con vista previa en vivo (Enter aplica y guarda, Esc regresa al anterior) |
 | `Ctrl+Shift+N` | Selector de Nerd Fonts con vista previa en vivo; si no la tienes, Enter la descarga e instala (curl + tar) |
 
+## Más funciones
+
+- **Macros**: en `aurelio.conf`, `map <atajo> send_text <texto>` escribe el texto en el panel activo. Escapes:
+  `\r` (Enter), `\n`, `\t`, `\e` (Esc). Ejemplo: `map ctrl+shift+f3 send_text git pull && cargo build\r`. Para tareas
+  programadas usa el programador del sistema (Programador de tareas, `cron`, `launchd`): Aurelio no corre en segundo plano.
+- **Ventana desplegable**: `dropdown_hotkey F12` en `aurelio.conf` (por defecto). Cámbialo si F12 choca con otra app
+  (p. ej. las DevTools del navegador): `dropdown_hotkey ctrl+Backquote`, o `none` para desactivarlo. No funciona en
+  Wayland (sí en X11, Windows y macOS); solo lo registra la ventana principal.
+- **Grabar y registrar**: `Ctrl+Shift+R` graba todo lo que sale del panel a un archivo de texto (otra vez para parar);
+  `Ctrl+Shift+E` exporta el historial completo del panel.
+- **Buscar**: `Ctrl+Shift+F` busca en la salida (historial incluido). Para comandos pasados usa la búsqueda de tu shell:
+  `Ctrl+R` (PSReadLine, bash y zsh).
+- **Procesos que sobreviven a cerrar la ventana**: Aurelio no es un multiplexor. Usa `tmux` en Linux/macOS o en el
+  servidor remoto; en `ssh_connection` agrega `-t "tmux new -A -s main"` y al reconectar vuelves a la misma sesión.
+- **Emoji y otros idiomas**: chino, japonés, coreano y símbolos usan fuentes del sistema como respaldo, leídas del
+  disco solo cuando aparece un carácter que tu fuente no trae. Los emoji se ven en monocromo. En Linux instala
+  `fonts-noto-cjk` y `fonts-symbola` si no los ves.
+
 ## Instalación
 
 Requisitos: [Rust](https://rustup.rs) en cualquier sistema.
+
+**Windows, todo en uno**: `powershell -ExecutionPolicy Bypass -File .\install.ps1` instala con winget Fastfetch
+(banner con info del sistema en cada pestaña) y Oh My Posh (prompt con iconos), la fuente CaskaydiaCove Nerd Font,
+compila Aurelio y agrega un bloque `# >>> aurelio >>>` a tus perfiles de PowerShell (5.1 y 7). Si tu perfil ya carga
+fastfetch/oh-my-posh/starship no lo toca; con `-Force` lo reemplaza y deja una copia `.bak`. Para cambiar el logo de
+fastfetch edita `~/.config/fastfetch/config.jsonc`; tras cambiar de tema de oh-my-posh borra
+`%LOCALAPPDATA%\aurelio\omp-init.ps1` (es la caché que acelera el arranque).
+
+**macOS / Linux, todo en uno**: `./install.sh` hace lo mismo con brew/apt/dnf/pacman/zypper y agrega el bloque a
+`~/.zshrc` y/o `~/.bashrc` (`--force` para reemplazar líneas existentes, con copia `.bak`). La caché de oh-my-posh
+queda en `~/.cache/aurelio/omp-init.<shell>`.
+
+**Aviso de comando terminado**: si un comando tarda 10 s o más y termina en una pestaña que no estás viendo,
+la pestaña se marca con `●` y la barra de tareas parpadea (también si la ventana está en segundo plano). Usa el
+mismo hook de los instaladores que la carpeta por pestaña: sin él no hay aviso.
+
+**PC con poca RAM**: Aurelio en sí ocupa ~12 MB. Lo que pesa es el shell de cada pestaña (~85 MB por
+`powershell.exe` + `conhost`). Para ahorrar: menos pestañas/splits abiertos, `scrollback_lines 1000` en
+`aurelio.conf`, y un perfil de PowerShell ligero (fastfetch solo se ejecuta al abrir y luego termina).
+
+**Retomar donde lo dejaste**: al reabrir (o tras reiniciar la PC) cada pestaña vuelve a su carpeta y arriba, en
+el historial, ves las últimas 1000 líneas que tenía, separadas con `──── sesión anterior ────`. Las pestañas de
+conexión (BD/SSH/API) vuelven a ejecutar su comando pero no guardan su pantalla, porque trae datos de servidores.
+Las pantallas se guardan en `~/.config/aurelio/buffers/` (solo tu usuario puede leerla): si ahí aparecieron
+contraseñas, quedan en ese archivo hasta que la pestaña genere salida nueva o la cierres. Los programas que estaban
+corriendo (vim, un build) no se pueden revivir.
+
+**Carpeta por pestaña**: ambos instaladores agregan un hook que, en cada prompt, avisa a Aurelio la carpeta actual
+(secuencia OSC 7). Aurelio la guarda por panel en `~/.config/aurelio/session_state.txt` y, al reabrir (o tras
+reiniciar la PC), cada pestaña y split vuelve a su carpeta. Si la carpeta ya no existe, abre en tu home. El hook se
+agrega aunque tu perfil ya tenga starship u oh-my-posh: va al final y envuelve su prompt sin tocar el código de salida.
+Sin instalador también funciona: en PowerShell Aurelio agrega ese hook al abrir cada pestaña y en Linux lee la carpeta
+del shell en `/proc`. En macOS hace falta el hook de `install.sh` (o un shell que ya emita OSC 7, como fish).
 
 - **macOS**: `xcode-select --install`
 - **Linux**: solo un compilador de C, que Debian/Ubuntu de escritorio ya traen. Si falta `gcc`: `sudo apt install build-essential`. No hacen falta permisos de root para compilar.
@@ -54,12 +113,14 @@ Requisitos: [Rust](https://rustup.rs) en cualquier sistema.
 ```sh
 git clone <este-repo> aurelio
 cd aurelio
-cp aurelio.conf.example aurelio.conf   # y edítalo con tus conexiones
+mkdir -p ~/.config/aurelio && cp -n aurelio.conf.example ~/.config/aurelio/aurelio.conf && cp -rn themes ~/.config/aurelio/
 cargo build --release
 ```
 
-El ejecutable queda en `target/release/aurelio` (`aurelio.exe` en Windows). Lee `aurelio.conf` desde la carpeta
-actual, junto al ejecutable o en `~/.config/aurelio/aurelio.conf`.
+El ejecutable queda en `target/release/aurelio` (`aurelio.exe` en Windows). Lee `aurelio.conf` junto al
+ejecutable o en `~/.config/aurelio/aurelio.conf` (`%USERPROFILE%\.config\aurelio\` en Windows). **Nunca** desde la
+carpeta actual: abrir Aurelio dentro de un repo ajeno no debe cargar su config (ella decide qué `shell` corre).
+Los instaladores copian ahí la config y los temas sin sobrescribir lo que ya tengas.
 
 Herramientas opcionales según lo que uses:
 
@@ -70,7 +131,7 @@ Herramientas opcionales según lo que uses:
 
 ## Configuración
 
-Copia `aurelio.conf.example` a `aurelio.conf`. Ese archivo **no se sube al repo** porque tiene tus hosts,
+Copia `aurelio.conf.example` a `~/.config/aurelio/aurelio.conf` (los instaladores lo hacen). Ese archivo **no se sube al repo** porque tiene tus hosts,
 usuarios y rutas.
 
 ```conf
