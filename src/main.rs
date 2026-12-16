@@ -41,7 +41,8 @@ use shell::*;
 use term::*;
 
 
-const TAB_BAR_HEIGHT: usize = 30;
+/// Alto de la barra de pestañas en píxeles reales (30 lógicos).
+fn tab_bar_height() -> usize { scaled(30) }
 const SEARCH_MATCH_BG: u32 = 0xF9E2AF;
 const SEARCH_CURRENT_BG: u32 = 0xFAB387;
 
@@ -148,6 +149,7 @@ fn main() {
     if init_size.width > 0 && init_size.height > 0 {
         surface.resize(NonZeroU32::new(init_size.width).unwrap(), NonZeroU32::new(init_size.height).unwrap()).unwrap();
     }
+    set_ui_scale(window.scale_factor());
     let mut renderer = FontRenderer::new(&cfg.font_family, cfg.font_size);
     let mut clipboard = Clipboard::new().ok();
 
@@ -208,10 +210,19 @@ fn main() {
         // Sin sondeo: solo despierta por eventos, para guardar la sesión o para quitar el aviso.
         let mut wake = last_session_save + Duration::from_secs(5);
         if let Some((_, expiry)) = &status_banner { wake = wake.min(*expiry); }
+        if panes.values().any(|p| p.grid.lock().unwrap().pending_restore.is_some()) {
+            wake = wake.min(Instant::now() + Duration::from_millis(500));
+        }
         elwt.set_control_flow(ControlFlow::WaitUntil(wake));
 
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => { save_session_state(&tabs, active_tab, &mut panes); elwt.exit(); }
+            // Ventana movida a otro monitor o cambió la escala del sistema
+            Event::WindowEvent { event: WindowEvent::ScaleFactorChanged { scale_factor, .. }, .. } => {
+                set_ui_scale(scale_factor);
+                renderer.set_size(renderer.font_size);
+                window.request_redraw();
+            }
             Event::WindowEvent { event: WindowEvent::Resized(new_size), .. } => {
                 if new_size.width > 0 && new_size.height > 0 {
                     surface.resize(NonZeroU32::new(new_size.width).unwrap(), NonZeroU32::new(new_size.height).unwrap()).unwrap();
@@ -331,8 +342,8 @@ fn main() {
                                 return;
                             }
                         }
-                        if (mouse_pos.1 as usize) < TAB_BAR_HEIGHT {
-                            let idx = (mouse_pos.0 as usize).saturating_sub(6) / 154;
+                        if (mouse_pos.1 as usize) < tab_bar_height() {
+                            let idx = (mouse_pos.0 as usize).saturating_sub(6) / (scaled(150) + 4);
                             if idx < tabs.len() {
                                 let now = Instant::now();
                                 let is_double = last_tab_click
@@ -1024,6 +1035,14 @@ fn main() {
                 }
             }
             Event::AboutToWait => {
+                // Shells que no avisan su prompt (bash sin el hook): la sesión anterior aparece a los 2 s
+                for p in panes.values() {
+                    let mut g = p.grid.lock().unwrap();
+                    if g.pending_restore.is_some() && p.last_input.elapsed() >= Duration::from_secs(2) {
+                        g.apply_restore();
+                        window.request_redraw();
+                    }
+                }
                 if last_session_save.elapsed() >= Duration::from_secs(5) {
                     save_session_state(&tabs, active_tab, &mut panes);
                     last_session_save = Instant::now();
@@ -1078,7 +1097,7 @@ fn main() {
                 let size = window.inner_size();
                 let w = size.width as usize;
                 let h = size.height as usize;
-                if w == 0 || h <= TAB_BAR_HEIGHT { return; }
+                if w == 0 || h <= tab_bar_height() { return; }
 
                 tabs[active_tab].done = false; // ya la estás viendo
                 let mut buffer = surface.buffer_mut().unwrap();
@@ -1086,14 +1105,14 @@ fn main() {
                 buffer.fill(bg_argb);
 
                 for (idx, tab) in tabs.iter().enumerate() {
-                    let tab_w = 150;
+                    let tab_w = scaled(150);
                     let tx = idx * (tab_w + 4) + 6;
                     let base_color = TAB_COLORS[tab.color_idx % TAB_COLORS.len()];
                     let is_curr = idx == active_tab;
                     let bg_col = if is_curr { base_color } else { darken_color(base_color) };
                     let fg_col = if is_curr { 0x11111B } else { 0xCDD6F4 };
 
-                    for py in 4..(TAB_BAR_HEIGHT - 4) {
+                    for py in 4..(tab_bar_height() - 4) {
                         for px in tx..(tx + tab_w).min(w) { buffer[py * w + px] = 0xFF00_0000 | bg_col; }
                     }
 
@@ -1119,7 +1138,7 @@ fn main() {
                     };
                     let box_w = (info.chars().count() * renderer.cell_w + 16).min(w / 2);
                     let bx = w.saturating_sub(box_w + 8);
-                    for py in 4..(TAB_BAR_HEIGHT - 4) {
+                    for py in 4..(tab_bar_height() - 4) {
                         for px in bx..(bx + box_w).min(w) { buffer[py * w + px] = 0xFF31_3244; }
                     }
                     draw_text(&mut buffer, w, h, &mut renderer, &info, bx + 8, 6, 0xF9E2AF, 0x313244);
@@ -1127,7 +1146,7 @@ fn main() {
                     let msg = "REC -> Ejecuta 'cat archivo' y pulsa Ctrl+Shift+R";
                     let box_w = (msg.chars().count() * renderer.cell_w + 16).min(w / 2);
                     let bx = w.saturating_sub(box_w + 8);
-                    for py in 4..(TAB_BAR_HEIGHT - 4) {
+                    for py in 4..(tab_bar_height() - 4) {
                         for px in bx..(bx + box_w).min(w) { buffer[py * w + px] = 0xFFF3_8BA8; }
                     }
                     draw_text(&mut buffer, w, h, &mut renderer, msg, bx + 8, 6, 0x11111B, 0xF38BA8);
@@ -1135,7 +1154,7 @@ fn main() {
                     if Instant::now() < *expiry {
                         let box_w = (msg.chars().count() * renderer.cell_w + 16).min(w / 2);
                         let bx = w.saturating_sub(box_w + 8);
-                        for py in 4..(TAB_BAR_HEIGHT - 4) {
+                        for py in 4..(tab_bar_height() - 4) {
                             for px in bx..(bx + box_w).min(w) { buffer[py * w + px] = 0xFFA6_E3A1; }
                         }
                         draw_text(&mut buffer, w, h, &mut renderer, msg, bx + 8, 6, 0x11111B, 0xA6E3A1);
@@ -1145,7 +1164,7 @@ fn main() {
                 let tab = &tabs[active_tab];
                 let tab_accent = cfg.active_border_color.unwrap_or(TAB_COLORS[tab.color_idx % TAB_COLORS.len()]);
                 let mut rects = Vec::new();
-                tab.root.collect_rects(Rect { x: 0, y: TAB_BAR_HEIGHT, w, h: h - TAB_BAR_HEIGHT }, &mut rects);
+                tab.root.collect_rects(Rect { x: 0, y: tab_bar_height(), w, h: h - tab_bar_height() }, &mut rects);
 
                 for (pane_id, rect) in rects {
                     let is_active = pane_id == tab.active_pane;
@@ -1294,7 +1313,21 @@ mod tests {
         // la sesión anterior entra al principio del historial, con separador
         g.pending_restore = Some("viejo".into());
         g.apply_restore();
-        assert!(g.dump_all_text(10).starts_with("viejo\r\n──── sesión anterior ────\r\na日"));
+        assert_eq!(g.dump_all_text(10), "viejo\r\n──── sesión anterior ────\r\na日\r\n本"); // la pantalla anterior queda arriba del prompt
+        assert_eq!((g.cursor_y, g.scrollback.len()), (1, 2));
+    }
+
+    #[test]
+    fn elige_la_fuente_correcta() {
+        use super::pick_font_file;
+        use std::path::PathBuf;
+        let files: Vec<PathBuf> = ["DejaVuSans.ttf", "DejaVuSansMono-Bold.ttf", "DejaVuSansMono.ttf", "JetBrainsMonoNerdFontMono-Bold.ttf", "JetBrainsMonoNerdFontMono-Regular.ttf"]
+            .iter().map(PathBuf::from).collect();
+        let pick = |f: &str| pick_font_file(&files, f).map(|p| p.to_string_lossy().into_owned());
+        assert_eq!(pick("DejaVuSansMono").as_deref(), Some("DejaVuSansMono.ttf"));
+        assert_eq!(pick("DejaVu Sans").as_deref(), Some("DejaVuSans.ttf"));
+        assert_eq!(pick("JetBrainsMono Nerd Font Mono").as_deref(), Some("JetBrainsMonoNerdFontMono-Regular.ttf"));
+        assert_eq!(pick("Consolas"), None);
     }
 
     #[test]
