@@ -111,9 +111,9 @@ pub fn is_cell_selected(sel: Option<Selection>, pane_id: usize, r: usize, c: usi
 pub fn hit_test_cell(tabs: &[Tab], active_tab: usize, w: usize, h: usize, cell_w: usize, cell_h: usize, mx: f64, my: f64) -> Option<(usize, usize, usize)> {
     let x = mx.max(0.0) as usize;
     let y = my.max(0.0) as usize;
-    if y < TAB_BAR_HEIGHT || h <= TAB_BAR_HEIGHT { return None; }
+    if y < tab_bar_height() || h <= tab_bar_height() { return None; }
     let mut rects = Vec::new();
-    tabs[active_tab].root.collect_rects(Rect { x: 0, y: TAB_BAR_HEIGHT, w, h: h - TAB_BAR_HEIGHT }, &mut rects);
+    tabs[active_tab].root.collect_rects(Rect { x: 0, y: tab_bar_height(), w, h: h - tab_bar_height() }, &mut rects);
     for (pane_id, rect) in rects {
         if x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h {
             let col = x.saturating_sub(rect.x + 4) / cell_w;

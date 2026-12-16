@@ -36,6 +36,14 @@ fi
 echo '2/4 Fuente CaskaydiaCove Nerd Font'
 oh-my-posh font install CascadiaCode || echo '  ⚠ no se pudo instalar la fuente; Aurelio usará Menlo / DejaVu Sans Mono'
 
+# Chino/japonés/coreano: macOS ya los trae; en Linux hace falta la fuente (el nombre del paquete varía)
+if [ "$(uname)" = Linux ] && ! fc-list :lang=ko family 2>/dev/null | grep -q .; then
+    if have apt-get; then pkg_install fonts-noto-cjk
+    elif have dnf; then pkg_install google-noto-sans-cjk-fonts
+    elif have pacman; then pkg_install noto-fonts-cjk
+    fi || echo '  ⚠ no se pudo instalar la fuente CJK (fonts-noto-cjk): el coreano/chino se verá en cuadros'
+fi
+
 echo '3/4 Aurelio'
 # Config en ~/.config/aurelio (igual en Windows, Mac y Linux). Nunca sobrescribe la tuya ni tus temas.
 CONF_DIR="$HOME/.config/aurelio"

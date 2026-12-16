@@ -6,10 +6,10 @@ pub fn menu_rect(w: usize, h: usize, cell_w: usize, cell_h: usize, count: usize)
     let header_h = cell_h + 12;
     let footer_h = cell_h + 8;
     let box_w = (90 * cell_w).min(w.saturating_sub(32)).max(260);
-    let box_h = (header_h + count * row_h + footer_h).min(h.saturating_sub(TAB_BAR_HEIGHT + 24));
+    let box_h = (header_h + count * row_h + footer_h).min(h.saturating_sub(tab_bar_height() + 24));
     let visible = (box_h.saturating_sub(header_h + footer_h) / row_h).max(1);
     let bx = (w.saturating_sub(box_w)) / 2;
-    let by = TAB_BAR_HEIGHT + 24;
+    let by = tab_bar_height() + 24;
     (bx, by, box_w, box_h, row_h, visible)
 }
 

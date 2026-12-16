@@ -187,18 +187,34 @@ impl TermGrid {
         out.join("\r\n")
     }
 
-    /// Mete la pantalla de la sesión anterior al principio del historial, con una línea que la separa.
+    /// Pone la pantalla de la sesión anterior arriba de lo que ya hay (como si se hubiera impreso antes),
+    /// separada con una línea; lo que no cabe en pantalla sube al historial.
     pub fn apply_restore(&mut self) {
         let Some(text) = self.pending_restore.take() else { return };
         if self.alt_screen { return; }
-        let row = |s: &str| s.chars().flat_map(|ch| {
-            let tail = (unicode_width::UnicodeWidthChar::width(ch) == Some(2)).then_some(WIDE_TAIL);
-            std::iter::once(ch).chain(tail).map(|ch| Cell { ch, ..Cell::default() })
-        }).collect::<Vec<_>>();
-        let mut lines: Vec<Vec<Cell>> = text.lines().map(row).collect();
-        lines.push(row("──── sesión anterior ────"));
-        let room = self.max_scrollback.saturating_sub(self.scrollback.len());
-        for line in lines.into_iter().rev().take(room) { self.scrollback.push_front(line); }
+        let cols = self.cols;
+        let row = |s: &str| -> Vec<Cell> {
+            s.chars().flat_map(|ch| {
+                let tail = (unicode_width::UnicodeWidthChar::width(ch) == Some(2)).then_some(WIDE_TAIL);
+                std::iter::once(ch).chain(tail).map(|ch| Cell { ch, ..Cell::default() })
+            }).collect()
+        };
+        // orden: sesión anterior, separador, historial actual, pantalla hasta el cursor
+        let mut all: Vec<Vec<Cell>> = text.lines().map(row).collect();
+        all.push(row("──── sesión anterior ────"));
+        all.extend(self.scrollback.drain(..));
+        all.extend((0..=self.cursor_y).map(|r| self.cells[r * cols..(r + 1) * cols].to_vec()));
+        let on_screen = all.len().min(self.rows);
+        let screen = all.split_off(all.len() - on_screen);
+        all.drain(..all.len().saturating_sub(self.max_scrollback));
+        self.scrollback = all.into();
+        self.cells.fill(Cell::default());
+        for (r, mut line) in screen.into_iter().enumerate() {
+            line.resize(cols, Cell::default()); // en pantalla, ancho exacto; en el historial la línea queda completa
+            self.cells[r * cols..(r + 1) * cols].copy_from_slice(&line);
+        }
+        self.cursor_y = on_screen - 1;
+        self.scroll_offset = 0;
     }
 
     pub fn find_matches(&self, query: &str) -> Vec<(usize, usize, usize)> {

@@ -39,14 +39,19 @@ pub fn font_files() -> Vec<PathBuf> {
 pub fn pick_font_file(files: &[PathBuf], family: &str) -> Option<PathBuf> {
     let query = font_key(family);
     if query.is_empty() { return None; }
-    let mut best: Option<PathBuf> = None;
-    for path in files {
+    // exacto > variante Regular > el nombre empieza igual > nombre más corto contenido en el pedido.
+    // Sin este orden "DejaVuSansMono" elegía DejaVuSans.ttf (proporcional) y las letras salían separadas.
+    let score = |path: &PathBuf| -> u8 {
         let stem = font_key(path.file_stem().and_then(|s| s.to_str()).unwrap_or(""));
-        if !stem.is_empty() && (stem.contains(&query) || query.contains(&stem)) && (stem.contains("regular") || best.is_none()) {
-            best = Some(path.clone());
-        }
-    }
-    best
+        if stem.is_empty() { 0 }
+        else if stem == query || stem == format!("{query}regular") { 4 }
+        else if stem.contains(&query) && stem.contains("regular") { 3 }
+        else if stem.contains(&query) { 2 }
+        else if query.contains(&stem) { 1 }
+        else { 0 }
+    };
+    let best = files.iter().max_by_key(|p| (score(p), std::cmp::Reverse(p.as_os_str().len())))?;
+    (score(best) > 0).then(|| best.clone())
 }
 
 pub fn find_font_file(family: &str) -> Option<PathBuf> {
@@ -105,6 +110,22 @@ fn map_font(path: &Path) -> Option<FontArc> {
     FontRef::try_from_slice_and_index(map, 0).ok().map(FontArc::new)
 }
 
+/// Escala de la pantalla (2.0 en HiDPI/Retina). font_size en la config es lógico; aquí se pasa a píxeles reales.
+static UI_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000); // 1.0
+
+pub fn ui_scale() -> f32 {
+    f32::from_bits(UI_SCALE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+pub fn set_ui_scale(scale: f64) {
+    UI_SCALE.store((scale.clamp(0.5, 4.0) as f32).to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Medida lógica (px a escala 1) -> píxeles reales de la ventana.
+pub fn scaled(px: usize) -> usize {
+    (px as f32 * ui_scale()).round() as usize
+}
+
 /// font_size es px por em (como fontdue); ab_glyph escala por alto ascender-descender.
 fn scale_for(font: &FontArc, font_size: f32) -> PxScale {
     PxScale::from(font_size * font.height_unscaled() / font.units_per_em().unwrap_or(1000.0))
@@ -120,7 +141,7 @@ impl FontRenderer {
     }
 
     fn scale(&self) -> PxScale {
-        scale_for(&self.font, self.font_size)
+        scale_for(&self.font, self.font_size * ui_scale())
     }
 
     /// La fuente que trae `ch`: la principal o un respaldo (cargando más si hace falta).
@@ -148,14 +169,14 @@ impl FontRenderer {
         self.font_size = font_size.clamp(8.0, 48.0); // mismo rango que font_size en aurelio.conf
         let sf = self.font.as_scaled(self.scale());
         self.cell_w = (sf.h_advance(sf.glyph_id('M')).ceil() as usize).max(6);
-        self.cell_h = ((self.font_size * 1.35).ceil() as usize).max(10);
+        self.cell_h = ((self.font_size * ui_scale() * 1.35).ceil() as usize).max(10);
         self.cache.clear();
         self.font_size
     }
 
     pub fn get_glyph(&mut self, ch: char) -> &(GlyphMetrics, Vec<u8>) {
         if !self.cache.contains_key(&ch) {
-            let size = self.font_size;
+            let size = self.font_size * ui_scale();
             let font = self.font_for(ch);
             let glyph = font.as_scaled(scale_for(font, size)).scaled_glyph(ch);
             let res = match font.outline_glyph(glyph) {
