@@ -133,10 +133,14 @@ fn main() {
     let event_loop = EventLoopBuilder::<()>::with_user_event().build().unwrap();
     let proxy = event_loop.create_proxy();
 
+    let builder = WindowBuilder::new()
+        .with_title("Aurelio").with_transparent(true)
+        .with_inner_size(LogicalSize::new(1150.0, 720.0));
+    // app_id/WM_CLASS = "aurelio": así GNOME/KDE ligan la ventana con aurelio.desktop (ícono en el dock)
+    #[cfg(target_os = "linux")]
+    let builder = winit::platform::wayland::WindowBuilderExtWayland::with_name(builder, "aurelio", "aurelio");
     let window = Rc::new(
-        WindowBuilder::new()
-            .with_title("Aurelio").with_transparent(true)
-            .with_inner_size(LogicalSize::new(1150.0, 720.0))
+        builder
             .build(&event_loop)
             .unwrap(),
     );

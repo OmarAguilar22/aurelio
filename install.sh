@@ -63,6 +63,22 @@ fi
 chmod 700 "$CONF_DIR"   # hosts, usuarios y (en Linux) secrets.conf: solo tu usuario
 if have cargo; then cargo build --release
 else echo '  ⚠ Falta Rust (https://rustup.rs): instálalo y corre "cargo build --release"'; fi
+if [ "$(uname)" = Linux ]; then # acceso en el menú de aplicaciones (GNOME, KDE, XFCE...)
+    APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    mkdir -p "$APPS"
+    cat > "$APPS/aurelio.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Aurelio
+Comment=Terminal con bases de datos, SSH, peticiones y notas
+Exec="$(pwd)/target/release/aurelio"
+Icon=$(pwd)/aurelio.ico
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupWMClass=aurelio
+EOF
+    echo "  Aurelio agregado al menú de aplicaciones"
+fi
 
 echo '4/4 Perfil del shell'
 BEGIN='# >>> aurelio >>>'
