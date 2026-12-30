@@ -41,6 +41,7 @@ lo mismo: estar siempre a la mano y no estorbar.
 | `Alt+R` (o doble clic) | Renombrar pestaña |
 | `Alt+H/J/K/L` o flechas | Moverse entre paneles |
 | `Alt+B` / `Alt+E` / `Alt+P` | Menú de bases de datos / SSH / peticiones |
+| `Alt+O` | Notas: lista, nota nueva, cada una en su pestaña y se guardan solas cada segundo (editor `micro`) |
 | Arrastrar con el mouse | Seleccionar y copiar |
 | Clic derecho / `Ctrl+Shift+V` | Pegar (en Windows también `Ctrl+V` y el historial `Win+V`) |
 | `Ctrl+Shift+F` | Buscar en el historial |

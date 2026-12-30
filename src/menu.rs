@@ -51,6 +51,7 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("Alt+R", "Renombrar pestaña (o doble clic)"),
     ("Alt+H/J/K/L", "Moverse entre paneles (o flechas)"),
     ("Alt+B / Alt+E / Alt+P", "Menú de bases de datos / SSH / peticiones"),
+    ("Alt+O", "Notas (se guardan solas)"),
     ("Ctrl+Shift+B", "Sincronizar entrada en los paneles de la pestaña"),
     ("Ctrl+Shift+F", "Buscar en la salida"),
     ("Ctrl+Shift+R", "Grabar la salida del panel a un archivo"),
@@ -346,6 +347,38 @@ pub fn api_menu_items(cfg: &ThemeConfig) -> Result<Vec<MenuItem>, String> {
         }
     }
     Ok(items)
+}
+
+/// Notas (Alt+O): `.md` en ~/.config/aurelio/notas, editadas con micro guardando cada segundo.
+/// El título es la primera línea con texto; la más reciente sale primero.
+pub fn notes_menu_items(cfg: &ThemeConfig) -> Vec<MenuItem> {
+    let dir = session_state_path().with_file_name("notas");
+    let _ = std::fs::create_dir_all(&dir);
+    let item = |path: &Path, label: &str, detail: String| MenuItem {
+        label: label.to_string(),
+        detail,
+        tab_title: format!("Nota: {label}"),
+        cmd: format!("micro -autosave 1 {}", shell_quote(&path.to_string_lossy(), &cfg.shell)),
+        color_idx: 2,
+        persist: true, // al reabrir Aurelio vuelven las notas que estaban abiertas
+    };
+    let ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+    let mut items = vec![item(&dir.join(format!("nota-{ms}.md")), "Nota nueva", "la primera línea es el título".into())];
+    let mut notes: Vec<_> = std::fs::read_dir(&dir).into_iter().flatten().flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "md"))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    notes.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in notes {
+        let title = note_title(&std::fs::read_to_string(&path).unwrap_or_default());
+        items.push(item(&path, &title, path.file_name().unwrap_or_default().to_string_lossy().into()));
+    }
+    items
+}
+
+pub fn note_title(text: &str) -> String {
+    let line = text.lines().map(|l| l.trim().trim_start_matches('#').trim()).find(|l| !l.is_empty());
+    line.unwrap_or("(vacía)").chars().take(50).collect()
 }
 
 pub fn open_menu_item(

@@ -24,6 +24,9 @@ pkg_install() { # instala un paquete con el gestor que haya
 echo '1/4 Herramientas'
 if have fastfetch; then echo '  fastfetch ya está instalado'
 else pkg_install fastfetch || echo '  ⚠ no se pudo instalar fastfetch: https://github.com/fastfetch-cli/fastfetch#installation'; fi
+# editor de las notas (Alt+O); se llama "micro" en brew, apt, dnf, pacman y zypper
+if have micro; then echo '  micro ya está instalado'
+else pkg_install micro || echo '  ⚠ no se pudo instalar micro: https://micro-editor.github.io'; fi
 
 if have oh-my-posh; then echo '  oh-my-posh ya está instalado'
 elif have brew; then brew install jandedobbeleer/oh-my-posh/oh-my-posh

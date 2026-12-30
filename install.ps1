@@ -20,6 +20,7 @@ function Install-Tool($cmd, $id) {
 Write-Host '1/4 Herramientas'
 Install-Tool fastfetch Fastfetch-cli.Fastfetch
 Install-Tool oh-my-posh JanDeDobbeleer.OhMyPosh
+Install-Tool micro zyedidia.micro   # editor de las notas (Alt+O)
 # winget no refresca el PATH de esta sesión
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 

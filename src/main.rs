@@ -859,9 +859,10 @@ fn main() {
                             }
                             return;
                         }
-                        Key::Character(c) if !in_alt_screen && ["b", "e", "p"].iter().any(|k| c.eq_ignore_ascii_case(k)) => {
+                        Key::Character(c) if !in_alt_screen && ["b", "e", "p", "o"].iter().any(|k| c.eq_ignore_ascii_case(k)) => {
                             let k = c.to_ascii_lowercase();
                             let (title, items, hint) = match k.as_str() {
+                                "o" => (" Notas (se guardan solas cada segundo)", Ok(notes_menu_items(&cfg)), ""),
                                 "b" => (" Seleccionar Base de Datos (PostgreSQL)", Ok(db_menu_items(&cfg)), "db_connection nombre url"),
                                 "e" => (" Conectar por SSH", Ok(ssh_menu_items(&cfg)), "ssh_connection nombre argumentos-ssh"),
                                 _ => (" Ejecutar petición (colección Postman)", api_menu_items(&cfg), "api_collection ruta.postman_collection.json"),
@@ -1368,6 +1369,13 @@ mod tests {
         let (_, tabs) = parse_session_state("ACTIVE_TAB=0\nTAB|a|1|;psql x|C:\\repo;\nTAB|b|0|").unwrap();
         assert_eq!(tabs[0].2, vec![(None, Some("C:\\repo".into())), (Some("psql x".into()), None)]);
         assert_eq!(tabs[1].2, vec![(None, None)]); // formato viejo, sin carpetas
+    }
+
+    #[test]
+    fn titulo_de_nota() {
+        use super::note_title;
+        assert_eq!(note_title("\n  # Pendientes del sprint\nresto"), "Pendientes del sprint");
+        assert_eq!(note_title(""), "(vacía)");
     }
 
     #[test]
