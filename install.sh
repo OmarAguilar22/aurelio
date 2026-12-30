@@ -64,15 +64,19 @@ chmod 700 "$CONF_DIR"   # hosts, usuarios y (en Linux) secrets.conf: solo tu usu
 if have cargo; then cargo build --release
 else echo '  ⚠ Falta Rust (https://rustup.rs): instálalo y corre "cargo build --release"'; fi
 if [ "$(uname)" = Linux ]; then # acceso en el menú de aplicaciones (GNOME, KDE, XFCE...)
-    APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-    mkdir -p "$APPS"
+    DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+    APPS="$DATA/applications"
+    ICONS="$DATA/icons/hicolor/64x64/apps" # GNOME no dibuja .ico: va el PNG en el tema de íconos
+    mkdir -p "$APPS" "$ICONS"
+    cp aurelio.png "$ICONS/aurelio.png"
+    gtk-update-icon-cache -q "$DATA/icons/hicolor" 2>/dev/null || true
     cat > "$APPS/aurelio.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Aurelio
 Comment=Terminal con bases de datos, SSH, peticiones y notas
 Exec="$(pwd)/target/release/aurelio"
-Icon=$(pwd)/aurelio.ico
+Icon=aurelio
 Terminal=false
 Categories=System;TerminalEmulator;
 StartupWMClass=aurelio
