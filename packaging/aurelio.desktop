@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Aurelio
+Comment=Terminal con bases de datos, SSH, peticiones y notas
+Exec=aurelio
+Icon=aurelio
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupWMClass=aurelio

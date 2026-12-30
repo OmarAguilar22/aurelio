@@ -30,3 +30,18 @@ keyring = { version = "3", features = ["apple-native"] }
 lto = true
 codegen-units = 1
 strip = true
+
+# Paquete .deb (Debian/Ubuntu): cargo install cargo-deb && cargo deb  ->  target/debian/aurelio_*.deb
+[package.metadata.deb]
+maintainer = "OmarAguilar22"
+copyright = "OmarAguilar22"
+extended-description = "Terminal con bases de datos, túneles SSH, peticiones tipo Postman y notas."
+depends = "$auto, micro"
+section = "utils"
+assets = [
+    ["target/release/aurelio", "usr/bin/", "755"],
+    ["packaging/aurelio.desktop", "usr/share/applications/", "644"],
+    ["aurelio.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
+    ["aurelio.conf.example", "usr/share/aurelio/", "644"],
+    ["themes/*.conf", "usr/share/aurelio/themes/", "644"],
+]

@@ -86,6 +86,17 @@ fastfetch edita `~/.config/fastfetch/config.jsonc`; tras cambiar de tema de oh-m
 `~/.zshrc` y/o `~/.bashrc` (`--force` para reemplazar líneas existentes, con copia `.bak`). La caché de oh-my-posh
 queda en `~/.cache/aurelio/omp-init.<shell>`.
 
+**Instaladores (sin Rust en la máquina destino)**: traen Aurelio ya compilado, los temas y el acceso en el menú.
+La primera vez que abre, Aurelio copia la config de ejemplo y los temas a `~/.config/aurelio` si no existen.
+No instalan fastfetch, oh-my-posh ni la fuente: para eso corre después `install.ps1` / `install.sh`.
+
+- **Windows** (`setup.exe`, sin admin): `cargo build --release` y luego
+  `& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" packaging\aurelio.iss` (Inno Setup: `winget install JRSoftware.InnoSetup`).
+  Sale en `target\instalador\`. Si Aurelio está abierto bloquea el `.exe`: compila con `--target-dir target\pkg` y agrega
+  `/DExeDir=target\pkg\release` a ISCC.
+- **Debian/Ubuntu** (`.deb`, instala `micro` como dependencia): `cargo install cargo-deb` y luego `cargo deb`. Sale en
+  `target/debian/`; se instala con `sudo apt install ./target/debian/aurelio_*.deb`.
+
 **Aviso de comando terminado**: si un comando tarda 10 s o más y termina en una pestaña que no estás viendo,
 la pestaña se marca con `●` y la barra de tareas parpadea (también si la ventana está en segundo plano). Usa el
 mismo hook de los instaladores que la carpeta por pestaña: sin él no hay aviso.

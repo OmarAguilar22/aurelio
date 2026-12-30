@@ -174,10 +174,26 @@ pub fn open_url(url: &str) {
     };
 }
 
+/// Primera vez tras instalar con setup.exe o .deb: copia la config de ejemplo y los temas que trae el instalador
+/// (junto al .exe en Windows, /usr/share/aurelio en Linux) a ~/.config/aurelio. install.ps1/install.sh ya lo hacen.
+fn seed_user_config(cfg_path: &Path) {
+    let Some(bin) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) else { return };
+    let Some(src) = [bin.clone(), bin.join("../share/aurelio")].into_iter().find(|d| d.join("aurelio.conf.example").exists()) else { return };
+    let Some(dst) = cfg_path.parent() else { return };
+    if std::fs::create_dir_all(dst.join("themes")).is_err() { return; }
+    #[cfg(unix)] // hosts, usuarios y secrets.conf: solo tu usuario
+    { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(dst, std::fs::Permissions::from_mode(0o700)); }
+    for e in std::fs::read_dir(src.join("themes")).into_iter().flatten().flatten() {
+        let _ = std::fs::copy(e.path(), dst.join("themes").join(e.file_name()));
+    }
+    let _ = std::fs::copy(src.join("aurelio.conf.example"), cfg_path);
+}
+
 impl ThemeConfig {
     pub fn load() -> (Self, PathBuf) {
         let mut cfg = Self::default();
         let cfg_path = resolve_config_path();
+        if !cfg_path.exists() { seed_user_config(&cfg_path); }
         if cfg_path.exists() {
             let mut kitty_mod = (true, true, false);
             cfg.parse_file(&cfg_path, 0, &mut kitty_mod);

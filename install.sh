@@ -70,17 +70,8 @@ if [ "$(uname)" = Linux ]; then # acceso en el menú de aplicaciones (GNOME, KDE
     mkdir -p "$APPS" "$ICONS"
     cp aurelio.png "$ICONS/aurelio.png"
     gtk-update-icon-cache -q "$DATA/icons/hicolor" 2>/dev/null || true
-    cat > "$APPS/aurelio.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Aurelio
-Comment=Terminal con bases de datos, SSH, peticiones y notas
-Exec="$(pwd)/target/release/aurelio"
-Icon=aurelio
-Terminal=false
-Categories=System;TerminalEmulator;
-StartupWMClass=aurelio
-EOF
+    # el mismo .desktop del paquete .deb, apuntando al ejecutable de este repo
+    sed "s|^Exec=.*|Exec=\"$(pwd)/target/release/aurelio\"|" packaging/aurelio.desktop > "$APPS/aurelio.desktop"
     echo "  Aurelio agregado al menú de aplicaciones"
 fi
 
